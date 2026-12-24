@@ -31,7 +31,7 @@ TICKET_CATEGORY_NAME = "Tickets"
 STAFF_ROLE_ID = None  # اختياري: حط ID رتبة الإدارة هنا كرقم، أو اتركه None
 
 # إعدادات شكل اللوحة
-BRAND_NAME = "DXN | Store"
+BRAND_NAME = "Dark Store"
 PANEL_BANNER_PATH = ""
 PANEL_BANNER_URL = "https://cdn.discordapp.com/attachments/1526247467367137393/1585705336906584064/C66E725D-11F3-450A-9A5A-E1DB0DE0E131.jpg?ex=6b2ea2ad&is=6b2d512d&hm=7208886f96d688fc388e69661fb8000c3530219eb2c28097173b0074addab36c&"
 AUTHOR_ICON_URL = None
