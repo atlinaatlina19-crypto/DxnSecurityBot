@@ -32,7 +32,25 @@ TICKET_CATEGORY_ID = None            # اختياري والأضمن: حط ID ا
 STAFF_ROLE_NAME = "Store Team"       # اسم رتبة الفريق (كخيار احتياطي)
 STAFF_ROLE_ID = 1585689945673044109  # ID رتبة Store Team
 
-# إعدادات شكل اللوحة
+# إعدادات قسم الأعضاء والباقات
+MEMBERS_CHANNEL_ID = 1585777332000522450
+TICKET_CHANNEL_ID = None             # اختياري: حط ID روم فتح التذكرة هنا
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MEMBERS_BANNER_PATH = os.path.join(BASE_DIR, "members_banner.png")
+MEMBERS_BANNER_URL = ""              # اختياري: رابط مباشر من Discord (يُستخدم فقط إذا لم يوجد الملف)
+MEMBERS_DIVIDER = "────────────────────────────"
+
+MEMBERS_PRICING_TEXT = (
+    "ارفع مستوى سيرفرك الآن بأفضل خدمات النمو والتفاعل بأسعار لا تُنافس.\n\n"
+    "✦ **بـاقـات الأعـضـاء:**\n\n"
+    "500 عضو — 15 ر.س\n\n"
+    "1000 عضو — 25 ر.س\n\n"
+    "500 عضو أونلاين — 30 ر.س\n\n"
+    "1000 عضو أونلاين — 40 ر.س\n\n"
+    "(ملاحظة: عند تجاوز 1000 عضو يتم إخفاء الأوفلاين)"
+)
+
+# إعدادات شكل لوحة التذاكر
 BRAND_NAME = "Dark Store"
 PANEL_BANNER_PATH = ""
 PANEL_BANNER_URL = "https://cdn.discordapp.com/attachments/1526247467367137393/1585705336906584064/C66E725D-11F3-450A-9A5A-E1DB0DE0E131.jpg?ex=6b2ea2ad&is=6b2d512d&hm=7208886f96d688fc388e69661fb8000c3530219eb2c28097173b0074addab36c&"
@@ -130,6 +148,75 @@ async def get_or_create_ticket_category(guild: discord.Guild) -> discord.Categor
 
     return await guild.create_category(TICKET_CATEGORY_NAME)
 
+# ==================== قسم الأعضاء والباقات (Persistent View) ====================
+class MembersPricingView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="عرض الأسعار و التفاصيل",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dxn_members_pricing_btn",
+    )
+    async def show_pricing(self, interaction: discord.Interaction, button: discord.ui.Button):
+        embed = discord.Embed(
+            title="الأعـضـاء",
+            description=MEMBERS_PRICING_TEXT,
+            color=0x111214,
+        )
+        embed.set_footer(text=f"بوابة الدعم • {BRAND_NAME}")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+async def send_members_showcase(channel: discord.TextChannel):
+    ticket_ref = f"<#{TICKET_CHANNEL_ID}>" if TICKET_CHANNEL_ID else "فتح-تذكرة"
+    header_text = f"للطلب {ticket_ref}\n@everyone x @here"
+
+    header_embed = discord.Embed(description=header_text, color=0x111214)
+    file = None
+    if MEMBERS_BANNER_PATH and os.path.exists(MEMBERS_BANNER_PATH):
+        file = discord.File(MEMBERS_BANNER_PATH, filename="members_banner.png")
+        header_embed.set_image(url="attachment://members_banner.png")
+    elif MEMBERS_BANNER_URL and not MEMBERS_BANNER_URL.startswith("blob:"):
+        header_embed.set_image(url=MEMBERS_BANNER_URL)
+
+    if file:
+        await channel.send(
+            embed=header_embed,
+            file=file,
+            allowed_mentions=discord.AllowedMentions(everyone=True),
+        )
+    else:
+        await channel.send(
+            embed=header_embed,
+            allowed_mentions=discord.AllowedMentions(everyone=True),
+        )
+    await channel.send(MEMBERS_DIVIDER)
+
+    cta_embed = discord.Embed(description="**باقات النمو والتفاعل الفوري**", color=0x111214)
+    await channel.send(embed=cta_embed, view=MembersPricingView())
+
+async def ensure_members_showcase_posted():
+    channel = bot.get_channel(MEMBERS_CHANNEL_ID)
+    if not isinstance(channel, discord.TextChannel):
+        try:
+            fetched = await bot.fetch_channel(MEMBERS_CHANNEL_ID)
+            channel = fetched if isinstance(fetched, discord.TextChannel) else None
+        except Exception as e:
+            print(f"Failed to fetch members channel: {e}")
+            return
+
+    if channel is None:
+        return
+
+    try:
+        async for msg in channel.history(limit=20):
+            if msg.author == bot.user and msg.components:
+                return
+    except Exception as e:
+        print(f"Failed to check channel history: {e}")
+
+    await send_members_showcase(channel)
+
 # ==================== نظام التذاكر (Persistent Views) ====================
 class CloseTicketView(discord.ui.View):
     def __init__(self):
@@ -224,12 +311,15 @@ class TicketPanelView(discord.ui.View):
 async def on_ready():
     bot.add_view(TicketPanelView())
     bot.add_view(CloseTicketView())
+    bot.add_view(MembersPricingView())
     print(f"Logged in as {bot.user.name} (ID: {bot.user.id})")
     try:
         synced = await bot.tree.sync()
         print(f"Synced {len(synced)} slash command(s).")
     except Exception as e:
         print(f"Failed to sync commands: {e}")
+
+    await ensure_members_showcase_posted()
 
 # ==================== أوامر الحماية وإدارة السيرفر ====================
 @bot.tree.command(name="deletechannels", description="حذف جميع رومات السيرفر")
@@ -290,6 +380,17 @@ async def ticketpanel(interaction: discord.Interaction):
     else:
         embed = build_panel_embed(banner_url=PANEL_BANNER_URL)
         await interaction.channel.send(embed=embed, view=TicketPanelView())
+
+# ==================== أمر إرسال باقات الأعضاء يدوياً ====================
+@bot.tree.command(name="sendmembers", description="إرسال لوحة وباقات الأعضاء في الروم الحالي")
+@app_commands.checks.has_permissions(administrator=True)
+async def sendmembers(interaction: discord.Interaction):
+    if not isinstance(interaction.channel, discord.TextChannel):
+        await interaction.response.send_message("هذا الأمر يعمل داخل الرومات الكتابية فقط.", ephemeral=True)
+        return
+
+    await interaction.response.send_message("تم إرسال قسم الأعضاء والباقات.", ephemeral=True)
+    await send_members_showcase(interaction.channel)
 
 # ==================== تشغيل البوت ====================
 if __name__ == "__main__":
