@@ -28,13 +28,13 @@ intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
 TICKET_CATEGORY_NAME = "Tickets"
-TICKET_CATEGORY_ID = None            # اختياري والأضمن: حط ID الكاتوقوري الموحد هنا كرقم
-STAFF_ROLE_NAME = "Store Team"       # اسم رتبة الفريق (كخيار احتياطي)
-STAFF_ROLE_ID = 1585689945673044109  # ID رتبة Store Team
+TICKET_CATEGORY_ID = 1585770700214509648  # ID الكاتوقوري الموحد للتذاكر
+STAFF_ROLE_NAME = "Store Team"            # اسم رتبة الفريق (كخيار احتياطي)
+STAFF_ROLE_ID = 1585689945673044109       # ID رتبة Store Team
 
 # إعدادات قسم الأعضاء والباقات
 MEMBERS_CHANNEL_ID = 1585777332000522450
-TICKET_CHANNEL_ID = None             # اختياري: حط ID روم فتح التذكرة هنا
+TICKET_CHANNEL_ID = None                  # اختياري: حط ID روم فتح التذكرة هنا
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MEMBERS_BANNER_PATH = os.path.join(BASE_DIR, "members_banner.png")
 MEMBERS_BANNER_URL = "https://cdn.discordapp.com/attachments/1549517941668708496/1585783922716053634/50m9wmk.webp?ex=6b2eebdd&is=6b2d9a5d&hm=9097723bfba800822eff21100a3675130929cd44783c49a5acf0fb186fd22f72&"
@@ -137,6 +137,12 @@ async def get_or_create_ticket_category(guild: discord.Guild) -> discord.Categor
         cat = guild.get_channel(TICKET_CATEGORY_ID)
         if isinstance(cat, discord.CategoryChannel):
             return cat
+        try:
+            fetched = await bot.fetch_channel(TICKET_CATEGORY_ID)
+            if isinstance(fetched, discord.CategoryChannel):
+                return fetched
+        except Exception as e:
+            print(f"Failed to fetch ticket category {TICKET_CATEGORY_ID}: {e}")
 
     matching = [
         c for c in guild.categories
