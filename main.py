@@ -51,7 +51,7 @@ MEMBERS_PRICING_TEXT = (
 # إعدادات قسم أفكتات ديسكورد
 EFFECTS_CHANNEL_ID = 1585779017154433084
 EFFECTS_BANNER_PATH = os.path.join(BASE_DIR, "effects_banner.png")
-EFFECTS_BANNER_URL = ""  # اختياري: ضع رابطاً دائماً إذا لم تستخدم الملف المحلي
+EFFECTS_BANNER_URL = "https://cdn.discordapp.com/attachments/1549517941668708496/1585794303849136148/zzmh2f4.png?ex=6b2ef588&is=6b2da408&hm=b35c602d193e3ea38e53f3f36a571cb0d0cf27e11b8f45d62f285344d8a8490e&"
 EFFECTS_PRICING_TEXT = (
     "أفكتات بروفايل مصممة بعناية لتمنح حسابك مظهراً احترافياً ولمسة فريدة.\n\n"
     "✦ **أفـكـتـات ديسـكـورد:**\n\n"
@@ -250,11 +250,11 @@ async def send_effects_showcase(channel: discord.TextChannel):
     )
 
     file = None
-    if EFFECTS_BANNER_PATH and os.path.exists(EFFECTS_BANNER_PATH):
+    if EFFECTS_BANNER_URL and not EFFECTS_BANNER_URL.startswith("blob:"):
+        header_embed.set_image(url=EFFECTS_BANNER_URL)
+    elif EFFECTS_BANNER_PATH and os.path.exists(EFFECTS_BANNER_PATH):
         file = discord.File(EFFECTS_BANNER_PATH, filename="effects_banner.png")
         header_embed.set_image(url="attachment://effects_banner.png")
-    elif EFFECTS_BANNER_URL and not EFFECTS_BANNER_URL.startswith("blob:"):
-        header_embed.set_image(url=EFFECTS_BANNER_URL)
 
     send_kwargs = {
         "content": "@everyone @here",
