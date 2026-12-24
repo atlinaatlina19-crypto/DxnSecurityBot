@@ -60,6 +60,27 @@ EFFECTS_PRICING_TEXT = (
     "للاستفسار عن الأسعار المتوفرة حالياً افتح تذكرة شراء."
 )
 
+# إعدادات قسم نيترو قيمنق
+NITRO_CHANNEL_ID = 1585777839611977798
+NITRO_BANNER_PATH = os.path.join(BASE_DIR, "nitro_banner.png")
+NITRO_BANNER_URL = "https://cdn.discordapp.com/attachments/1549517941668708496/1585804513497841737/vmw5456.png?ex=6b2eff0a&is=6b2dad8a&hm=bae8b24b3f49da94dcdba27ea2f28b43d0661b0c475e39ac0bde07e829b0c1fc&"
+NITRO_CTA_TEXT = (
+    "للطلب ⁠⁠❖︱ticket・فتح-تذكرة\n"
+    "و لتفاصيل المنتج اضغط الزر الموجود تحت"
+)
+NITRO_DETAILS_TEXT = (
+    "[ ✦ ] لـمـاذا نـيـتـر9 جـيـمـنـ,ج؟\n"
+    "احصل على تجربة متكاملة ومثالية، مصممة خصيصاً للأشخاص الذين يبحثون عن التميز، الأداء العالي، والسرعة الفائقة.\n\n"
+    "[ ✦ ] الـمـمـيـزات الـرئـيـسـيـة:\n\n"
+    "💎 بـث عـالـي الـجـودة: شارك ألعابك بدقة فائقة وبدون أي تقطيع.\n\n"
+    "🚀 2 بـوسـت مـجـانـاً: ادعم سيرفرك المفضل بـ 2 بوست لفتح مزايا حصرية للسيرفر.\n\n"
+    "📁 رفع ملفات بحجم 500 ميجابايت: شارك الألعاب، الصور، والمشاريع الكبيرة بسهولة.\n\n"
+    "⚡ إيـمـوجـي خـاصـة: استخدم إيموجياتك المفضلة في أي سيرفر وفي أي وقت.\n\n"
+    "🎭 فـيـديـو بـوضـوح خـارق: مكالمات فيديو بجودة عالية جداً وتفاصيل دقيقة.\n\n"
+    "🏷️ شـارة مـمـيـزة: احصل على شارة النيترو الأنيقة بجانب اسمك لتبهر أصدقائك.\n"
+    "💸 السعر: 30 ريال فقط."
+)
+
 # إعدادات شكل لوحة التذاكر
 BRAND_NAME = "Dark Store"
 PANEL_BANNER_PATH = ""
@@ -111,6 +132,7 @@ class DarkStoreBot(commands.Bot):
         self.add_view(CloseTicketView())
         self.add_view(MembersPricingView())
         self.add_view(EffectsPricingView())
+        self.add_view(NitroDetailsView())
         try:
             synced = await self.tree.sync()
             print(f"Synced {len(synced)} slash command(s).")
@@ -270,6 +292,49 @@ async def send_effects_showcase(channel: discord.TextChannel):
     cta_embed = discord.Embed(description="**اطلب أفكت بروفايلك الآن**", color=0x111214)
     await channel.send(embed=cta_embed, view=EffectsPricingView())
 
+# ==================== قسم نيترو قيمنق (Persistent View) ====================
+class NitroDetailsView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="عرض الأسعار و التفاصيل",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dxn_nitro_details_btn",
+    )
+    async def show_details(self, interaction: discord.Interaction, button: discord.ui.Button):
+        embed = discord.Embed(
+            title="نيترو قيمنق",
+            description=NITRO_DETAILS_TEXT,
+            color=0x111214,
+        )
+        embed.set_footer(text=f"بوابة الدعم • {BRAND_NAME}")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+async def send_nitro_showcase(channel: discord.TextChannel):
+    header_embed = discord.Embed(color=0x111214)
+
+    file = None
+    if NITRO_BANNER_URL and not NITRO_BANNER_URL.startswith("blob:"):
+        header_embed.set_image(url=NITRO_BANNER_URL)
+    elif NITRO_BANNER_PATH and os.path.exists(NITRO_BANNER_PATH):
+        file = discord.File(NITRO_BANNER_PATH, filename="nitro_banner.png")
+        header_embed.set_image(url="attachment://nitro_banner.png")
+
+    send_kwargs = {
+        "content": "@everyone @here",
+        "embed": header_embed,
+        "allowed_mentions": discord.AllowedMentions(everyone=True),
+    }
+    if file:
+        send_kwargs["file"] = file
+
+    await channel.send(**send_kwargs)
+    await channel.send(MEMBERS_DIVIDER)
+
+    cta_embed = discord.Embed(description=NITRO_CTA_TEXT, color=0x111214)
+    await channel.send(embed=cta_embed, view=NitroDetailsView())
+
 async def ensure_showcase_posted(channel_id: int, sender):
     channel = bot.get_channel(channel_id)
     if not isinstance(channel, discord.TextChannel):
@@ -387,6 +452,7 @@ async def on_ready():
     print(f"Logged in as {bot.user.name} (ID: {bot.user.id})")
     await ensure_showcase_posted(MEMBERS_CHANNEL_ID, send_members_showcase)
     await ensure_showcase_posted(EFFECTS_CHANNEL_ID, send_effects_showcase)
+    await ensure_showcase_posted(NITRO_CHANNEL_ID, send_nitro_showcase)
 
 # ==================== أوامر الحماية وإدارة السيرفر ====================
 @bot.tree.command(name="deletechannels", description="حذف جميع رومات السيرفر")
@@ -462,7 +528,7 @@ async def sendmembers(interaction: discord.Interaction):
     await send_members_showcase(interaction.channel)
 
 # ==================== أمر إرسال أفكتات ديسكورد يدوياً ====================
-@bot.tree.command(name="sendeffects", description="إرسال قسم أفكتات ديسكورد في الروم الحالي أو الروم المحدد")
+@bot.tree.command(name="sendeffects", description="إرسال قسم أفكتات ديسكورد في الروم المحدد")
 @app_commands.checks.has_permissions(administrator=True)
 async def sendeffects(interaction: discord.Interaction):
     target_channel = bot.get_channel(EFFECTS_CHANNEL_ID)
@@ -475,6 +541,21 @@ async def sendeffects(interaction: discord.Interaction):
 
     await interaction.response.send_message(f"تم إرسال قسم أفكتات ديسكورد في {target_channel.mention}.", ephemeral=True)
     await send_effects_showcase(target_channel)
+
+# ==================== أمر إرسال نيترو قيمنق يدوياً ====================
+@bot.tree.command(name="sendnitro", description="إرسال قسم نيترو قيمنق في الروم المحدد")
+@app_commands.checks.has_permissions(administrator=True)
+async def sendnitro(interaction: discord.Interaction):
+    target_channel = bot.get_channel(NITRO_CHANNEL_ID)
+    if not isinstance(target_channel, discord.TextChannel):
+        if isinstance(interaction.channel, discord.TextChannel):
+            target_channel = interaction.channel
+        else:
+            await interaction.response.send_message("هذا الأمر يعمل داخل الرومات الكتابية فقط.", ephemeral=True)
+            return
+
+    await interaction.response.send_message(f"تم إرسال قسم نيترو قيمنق في {target_channel.mention}.", ephemeral=True)
+    await send_nitro_showcase(target_channel)
 
 @bot.tree.error
 async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
