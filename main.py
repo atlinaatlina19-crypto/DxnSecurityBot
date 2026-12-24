@@ -25,8 +25,6 @@ intents.guilds = True
 intents.voice_states = True
 intents.members = True
 
-bot = commands.Bot(command_prefix="!", intents=intents)
-
 TICKET_CATEGORY_NAME = "Tickets"
 TICKET_CATEGORY_ID = 1585770700214509648  # ID الكاتوقوري الموحد للتذاكر
 STAFF_ROLE_NAME = "Store Team"            # اسم رتبة الفريق (كخيار احتياطي)
@@ -48,6 +46,18 @@ MEMBERS_PRICING_TEXT = (
     "500 عضو أونلاين — 30 ر.س\n\n"
     "1000 عضو أونلاين — 40 ر.س\n\n"
     "(ملاحظة: عند تجاوز 1000 عضو يتم إخفاء الأوفلاين)"
+)
+
+# إعدادات قسم أفكتات ديسكورد
+EFFECTS_CHANNEL_ID = 1585779017154433084
+EFFECTS_BANNER_PATH = os.path.join(BASE_DIR, "effects_banner.png")
+EFFECTS_BANNER_URL = ""  # اختياري: ضع رابطاً دائماً إذا لم تستخدم الملف المحلي
+EFFECTS_PRICING_TEXT = (
+    "أفكتات بروفايل مصممة بعناية لتمنح حسابك مظهراً احترافياً ولمسة فريدة.\n\n"
+    "✦ **أفـكـتـات ديسـكـورد:**\n\n"
+    "• تأثيرات فخامة، غموض، وتنسيقات عصرية للبروفايل\n"
+    "• تسليم سريع ومباشر بعد فتح التذكرة\n\n"
+    "للاستفسار عن الأسعار المتوفرة حالياً افتح تذكرة شراء."
 )
 
 # إعدادات شكل لوحة التذاكر
@@ -94,6 +104,20 @@ TICKET_TYPES = {
         "desc": "للاستفسارات والمشاركة المتعلقة بفعالية النيترو.",
     },
 }
+
+class DarkStoreBot(commands.Bot):
+    async def setup_hook(self):
+        self.add_view(TicketPanelView())
+        self.add_view(CloseTicketView())
+        self.add_view(MembersPricingView())
+        self.add_view(EffectsPricingView())
+        try:
+            synced = await self.tree.sync()
+            print(f"Synced {len(synced)} slash command(s).")
+        except Exception as e:
+            print(f"Failed to sync commands: {e}")
+
+bot = DarkStoreBot(command_prefix="!", intents=intents)
 
 def get_staff_role(guild: discord.Guild) -> discord.Role | None:
     if STAFF_ROLE_ID:
@@ -175,7 +199,7 @@ class MembersPricingView(discord.ui.View):
 
 async def send_members_showcase(channel: discord.TextChannel):
     ticket_ref = f"<#{TICKET_CHANNEL_ID}>" if TICKET_CHANNEL_ID else "فتح-تذكرة"
-    header_text = f"للطلب {ticket_ref}\n@everyone x @here"
+    header_text = f"للطلب {ticket_ref}"
 
     header_embed = discord.Embed(description=header_text, color=0x111214)
     file = None
@@ -185,30 +209,75 @@ async def send_members_showcase(channel: discord.TextChannel):
     elif MEMBERS_BANNER_URL and not MEMBERS_BANNER_URL.startswith("blob:"):
         header_embed.set_image(url=MEMBERS_BANNER_URL)
 
+    send_kwargs = {
+        "content": "@everyone @here",
+        "embed": header_embed,
+        "allowed_mentions": discord.AllowedMentions(everyone=True),
+    }
     if file:
-        await channel.send(
-            embed=header_embed,
-            file=file,
-            allowed_mentions=discord.AllowedMentions(everyone=True),
-        )
-    else:
-        await channel.send(
-            embed=header_embed,
-            allowed_mentions=discord.AllowedMentions(everyone=True),
-        )
+        send_kwargs["file"] = file
+
+    await channel.send(**send_kwargs)
     await channel.send(MEMBERS_DIVIDER)
 
     cta_embed = discord.Embed(description="**باقات النمو والتفاعل الفوري**", color=0x111214)
     await channel.send(embed=cta_embed, view=MembersPricingView())
 
-async def ensure_members_showcase_posted():
-    channel = bot.get_channel(MEMBERS_CHANNEL_ID)
+# ==================== قسم أفكتات ديسكورد (Persistent View) ====================
+class EffectsPricingView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="عرض الأسعار و التفاصيل",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dxn_effects_pricing_btn",
+    )
+    async def show_pricing(self, interaction: discord.Interaction, button: discord.ui.Button):
+        embed = discord.Embed(
+            title="أفـكـتـات ديسـكـورد",
+            description=EFFECTS_PRICING_TEXT,
+            color=0x111214,
+        )
+        embed.set_footer(text=f"بوابة الدعم • {BRAND_NAME}")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+async def send_effects_showcase(channel: discord.TextChannel):
+    ticket_ref = f"<#{TICKET_CHANNEL_ID}>" if TICKET_CHANNEL_ID else "فتح-تذكرة"
+    header_embed = discord.Embed(
+        description=f"**أفكتات ديسكورد**\nللطلب {ticket_ref}",
+        color=0x111214,
+    )
+
+    file = None
+    if EFFECTS_BANNER_PATH and os.path.exists(EFFECTS_BANNER_PATH):
+        file = discord.File(EFFECTS_BANNER_PATH, filename="effects_banner.png")
+        header_embed.set_image(url="attachment://effects_banner.png")
+    elif EFFECTS_BANNER_URL and not EFFECTS_BANNER_URL.startswith("blob:"):
+        header_embed.set_image(url=EFFECTS_BANNER_URL)
+
+    send_kwargs = {
+        "content": "@everyone @here",
+        "embed": header_embed,
+        "allowed_mentions": discord.AllowedMentions(everyone=True),
+    }
+    if file:
+        send_kwargs["file"] = file
+
+    await channel.send(**send_kwargs)
+    await channel.send(MEMBERS_DIVIDER)
+
+    cta_embed = discord.Embed(description="**اطلب أفكت بروفايلك الآن**", color=0x111214)
+    await channel.send(embed=cta_embed, view=EffectsPricingView())
+
+async def ensure_showcase_posted(channel_id: int, sender):
+    channel = bot.get_channel(channel_id)
     if not isinstance(channel, discord.TextChannel):
         try:
-            fetched = await bot.fetch_channel(MEMBERS_CHANNEL_ID)
+            fetched = await bot.fetch_channel(channel_id)
             channel = fetched if isinstance(fetched, discord.TextChannel) else None
         except Exception as e:
-            print(f"Failed to fetch members channel: {e}")
+            print(f"Failed to fetch channel {channel_id}: {e}")
             return
 
     if channel is None:
@@ -219,9 +288,9 @@ async def ensure_members_showcase_posted():
             if msg.author == bot.user and msg.components:
                 return
     except Exception as e:
-        print(f"Failed to check channel history: {e}")
+        print(f"Failed to check channel history for {channel_id}: {e}")
 
-    await send_members_showcase(channel)
+    await sender(channel)
 
 # ==================== نظام التذاكر (Persistent Views) ====================
 class CloseTicketView(discord.ui.View):
@@ -282,7 +351,7 @@ async def create_ticket_channel(interaction: discord.Interaction, ticket_key: st
         color=discord.Color.blurple(),
     )
 
-    mention_text = f"{interaction.user.mention} <@&{STAFF_ROLE_ID}>"
+    mention_text = f"{interaction.user.mention} {staff_role.mention if staff_role else f'<@&{STAFF_ROLE_ID}>'}"
 
     await channel.send(
         content=mention_text,
@@ -315,20 +384,13 @@ class TicketPanelView(discord.ui.View):
 # ==================== الأحداث والمزامنة ====================
 @bot.event
 async def on_ready():
-    bot.add_view(TicketPanelView())
-    bot.add_view(CloseTicketView())
-    bot.add_view(MembersPricingView())
     print(f"Logged in as {bot.user.name} (ID: {bot.user.id})")
-    try:
-        synced = await bot.tree.sync()
-        print(f"Synced {len(synced)} slash command(s).")
-    except Exception as e:
-        print(f"Failed to sync commands: {e}")
-
-    await ensure_members_showcase_posted()
+    await ensure_showcase_posted(MEMBERS_CHANNEL_ID, send_members_showcase)
+    await ensure_showcase_posted(EFFECTS_CHANNEL_ID, send_effects_showcase)
 
 # ==================== أوامر الحماية وإدارة السيرفر ====================
 @bot.tree.command(name="deletechannels", description="حذف جميع رومات السيرفر")
+@app_commands.checks.has_permissions(administrator=True)
 async def deletechannels(interaction: discord.Interaction):
     await interaction.response.send_message("⚠️ جاري حذف جميع رومات السيرفر...", ephemeral=True)
     if interaction.guild is None:
@@ -340,6 +402,7 @@ async def deletechannels(interaction: discord.Interaction):
         print(f"Error deleting channels: {e}")
 
 @bot.tree.command(name="deleteroles", description="حذف رتب السيرفر")
+@app_commands.checks.has_permissions(administrator=True)
 async def deleteroles(interaction: discord.Interaction):
     await interaction.response.send_message("⚠️ جاري حذف رتب السيرفر...", ephemeral=True)
     if interaction.guild is None or interaction.guild.me is None:
@@ -397,6 +460,32 @@ async def sendmembers(interaction: discord.Interaction):
 
     await interaction.response.send_message("تم إرسال قسم الأعضاء والباقات.", ephemeral=True)
     await send_members_showcase(interaction.channel)
+
+# ==================== أمر إرسال أفكتات ديسكورد يدوياً ====================
+@bot.tree.command(name="sendeffects", description="إرسال قسم أفكتات ديسكورد في الروم الحالي أو الروم المحدد")
+@app_commands.checks.has_permissions(administrator=True)
+async def sendeffects(interaction: discord.Interaction):
+    target_channel = bot.get_channel(EFFECTS_CHANNEL_ID)
+    if not isinstance(target_channel, discord.TextChannel):
+        if isinstance(interaction.channel, discord.TextChannel):
+            target_channel = interaction.channel
+        else:
+            await interaction.response.send_message("هذا الأمر يعمل داخل الرومات الكتابية فقط.", ephemeral=True)
+            return
+
+    await interaction.response.send_message(f"تم إرسال قسم أفكتات ديسكورد في {target_channel.mention}.", ephemeral=True)
+    await send_effects_showcase(target_channel)
+
+@bot.tree.error
+async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    if isinstance(error, app_commands.MissingPermissions):
+        msg = "هذا الأمر مخصص للأدمن فقط."
+    else:
+        msg = "حدث خطأ أثناء تنفيذ الأمر."
+    if interaction.response.is_done():
+        await interaction.followup.send(msg, ephemeral=True)
+    else:
+        await interaction.response.send_message(msg, ephemeral=True)
 
 # ==================== تشغيل البوت ====================
 if __name__ == "__main__":
