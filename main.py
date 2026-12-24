@@ -175,4 +175,127 @@ async def create_ticket_channel(interaction: discord.Interaction, ticket_key: st
     overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
         interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
-        guild.me: discord.PermissionOverwrite(view_
+        guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True, read_message_history=True),
+    }
+
+    if staff_role:
+        overwrites[staff_role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+
+    channel = await guild.create_text_channel(name=channel_name, category=category, overwrites=overwrites)
+
+    embed = discord.Embed(
+        title=f"{cfg['emoji']} {cfg['title']}",
+        description=f"مرحباً {interaction.user.mention}\n{cfg['desc']}\nاكتب تفاصيلك هنا وسيقوم فريق الإدارة بالرد عليك.",
+        color=discord.Color.blurple(),
+    )
+
+    mention_text = f"{interaction.user.mention} <@&{STAFF_ROLE_ID}>"
+
+    await channel.send(
+        content=mention_text,
+        embed=embed,
+        view=CloseTicketView(),
+        allowed_mentions=discord.AllowedMentions(users=True, roles=True),
+    )
+    await interaction.response.send_message(f"تم فتح تذكرتك: {channel.mention}", ephemeral=True)
+
+class TicketPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="استفسار", emoji="📩", style=discord.ButtonStyle.primary, custom_id="dxn_ticket_inquiry")
+    async def inquiry_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "inquiry")
+
+    @discord.ui.button(label="شراء", emoji="🛒", style=discord.ButtonStyle.success, custom_id="dxn_ticket_buy")
+    async def buy_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "buy")
+
+    @discord.ui.button(label="اقتراح", emoji="💡", style=discord.ButtonStyle.secondary, custom_id="dxn_ticket_suggest")
+    async def suggest_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "suggest")
+
+    @discord.ui.button(label="فعالية النيترو", emoji="💎", style=discord.ButtonStyle.danger, custom_id="dxn_ticket_nitro")
+    async def nitro_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "nitro")
+
+# ==================== الأحداث والمزامنة ====================
+@bot.event
+async def on_ready():
+    bot.add_view(TicketPanelView())
+    bot.add_view(CloseTicketView())
+    print(f"Logged in as {bot.user.name} (ID: {bot.user.id})")
+    try:
+        synced = await bot.tree.sync()
+        print(f"Synced {len(synced)} slash command(s).")
+    except Exception as e:
+        print(f"Failed to sync commands: {e}")
+
+# ==================== أوامر الحماية وإدارة السيرفر ====================
+@bot.tree.command(name="deletechannels", description="حذف جميع رومات السيرفر")
+async def deletechannels(interaction: discord.Interaction):
+    await interaction.response.send_message("⚠️ جاري حذف جميع رومات السيرفر...", ephemeral=True)
+    if interaction.guild is None:
+        return
+    try:
+        for channel in interaction.guild.channels:
+            await channel.delete()
+    except Exception as e:
+        print(f"Error deleting channels: {e}")
+
+@bot.tree.command(name="deleteroles", description="حذف رتب السيرفر")
+async def deleteroles(interaction: discord.Interaction):
+    await interaction.response.send_message("⚠️ جاري حذف رتب السيرفر...", ephemeral=True)
+    if interaction.guild is None or interaction.guild.me is None:
+        return
+    try:
+        for role in interaction.guild.roles:
+            if role != interaction.guild.default_role and role < interaction.guild.me.top_role:
+                await role.delete()
+    except Exception as e:
+        print(f"Error deleting roles: {e}")
+
+# ==================== أمر الصوت ====================
+@bot.tree.command(name="join", description="يجعل البوت ينضم إلى الروم الصوتي الخاص بك")
+async def join(interaction: discord.Interaction):
+    if not isinstance(interaction.user, discord.Member) or not interaction.user.voice or not interaction.user.voice.channel:
+        await interaction.response.send_message("يجب أن تكون متصلاً بروم صوتي أولاً لكي أتمكن من الدخول!", ephemeral=True)
+        return
+
+    await interaction.response.defer(ephemeral=True)
+    channel = interaction.user.voice.channel
+    try:
+        if interaction.guild and interaction.guild.voice_client is not None:
+            await interaction.guild.voice_client.move_to(channel)
+        else:
+            await channel.connect()
+        await interaction.followup.send(f"تم الانضمام بنجاح إلى الروم: **{channel.name}** ✅", ephemeral=True)
+    except Exception as e:
+        await interaction.followup.send(f"حدث خطأ أثناء محاولة الاتصال بالروم: {e}", ephemeral=True)
+
+# ==================== أمر لوحة التذاكر ====================
+@bot.tree.command(name="ticketpanel", description="إرسال لوحة فتح التذاكر في الروم الحالي")
+@app_commands.checks.has_permissions(administrator=True)
+async def ticketpanel(interaction: discord.Interaction):
+    if not isinstance(interaction.channel, discord.TextChannel):
+        await interaction.response.send_message("هذا الأمر يعمل داخل الرومات الكتابية فقط.", ephemeral=True)
+        return
+
+    await interaction.response.send_message("تم إرسال لوحة التذاكر.", ephemeral=True)
+
+    if PANEL_BANNER_PATH and os.path.exists(PANEL_BANNER_PATH):
+        file = discord.File(PANEL_BANNER_PATH, filename="banner.png")
+        embed = build_panel_embed(banner_url="attachment://banner.png")
+        await interaction.channel.send(embed=embed, file=file, view=TicketPanelView())
+    else:
+        embed = build_panel_embed(banner_url=PANEL_BANNER_URL)
+        await interaction.channel.send(embed=embed, view=TicketPanelView())
+
+# ==================== تشغيل البوت ====================
+if __name__ == "__main__":
+    keep_alive()
+    token = os.environ.get("DISCORD_TOKEN")
+    if not token:
+        print("ERROR: DISCORD_TOKEN environment variable not found!")
+    else:
+        bot.run(token)
