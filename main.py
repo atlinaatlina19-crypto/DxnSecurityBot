@@ -157,39 +157,19 @@ class TicketPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(
-        label="استفسار",
-        emoji="📩",
-        style=discord.ButtonStyle.primary,
-        custom_id="dxn_ticket_inquiry",
-    )
+    @discord.ui.button(label="استفسار", emoji="📩", style=discord.ButtonStyle.primary, custom_id="dxn_ticket_inquiry")
     async def inquiry_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await create_ticket_channel(interaction, "inquiry")
 
-    @discord.ui.button(
-        label="شراء",
-        emoji="🛒",
-        style=discord.ButtonStyle.success,
-        custom_id="dxn_ticket_buy",
-    )
+    @discord.ui.button(label="شراء", emoji="🛒", style=discord.ButtonStyle.success, custom_id="dxn_ticket_buy")
     async def buy_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await create_ticket_channel(interaction, "buy")
 
-    @discord.ui.button(
-        label="اقتراح",
-        emoji="💡",
-        style=discord.ButtonStyle.secondary,
-        custom_id="dxn_ticket_suggest",
-    )
+    @discord.ui.button(label="اقتراح", emoji="💡", style=discord.ButtonStyle.secondary, custom_id="dxn_ticket_suggest")
     async def suggest_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await create_ticket_channel(interaction, "suggest")
 
-    @discord.ui.button(
-        label="فعالية النيترو",
-        emoji="💎",
-        style=discord.ButtonStyle.danger,
-        custom_id="dxn_ticket_nitro",
-    )
+    @discord.ui.button(label="فعالية النيترو", emoji="💎", style=discord.ButtonStyle.danger, custom_id="dxn_ticket_nitro")
     async def nitro_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         await create_ticket_channel(interaction, "nitro")
 
@@ -226,4 +206,50 @@ async def deleteroles(interaction: discord.Interaction):
         for role in interaction.guild.roles:
             if role != interaction.guild.default_role and role < interaction.guild.me.top_role:
                 await role.delete()
-    except
+    except Exception as e:
+        print(f"Error deleting roles: {e}")
+
+# ==================== أمر الصوت ====================
+@bot.tree.command(name="join", description="يجعل البوت ينضم إلى الروم الصوتي الخاص بك")
+async def join(interaction: discord.Interaction):
+    if not isinstance(interaction.user, discord.Member) or not interaction.user.voice or not interaction.user.voice.channel:
+        await interaction.response.send_message("يجب أن تكون متصلاً بروم صوتي أولاً لكي أتمكن من الدخول!", ephemeral=True)
+        return
+
+    await interaction.response.defer(ephemeral=True)
+    channel = interaction.user.voice.channel
+    try:
+        if interaction.guild and interaction.guild.voice_client is not None:
+            await interaction.guild.voice_client.move_to(channel)
+        else:
+            await channel.connect()
+        await interaction.followup.send(f"تم الانضمام بنجاح إلى الروم: **{channel.name}** ✅", ephemeral=True)
+    except Exception as e:
+        await interaction.followup.send(f"حدث خطأ أثناء محاولة الاتصال بالروم: {e}", ephemeral=True)
+
+# ==================== أمر لوحة التذاكر ====================
+@bot.tree.command(name="ticketpanel", description="إرسال لوحة فتح التذاكر في الروم الحالي")
+@app_commands.checks.has_permissions(administrator=True)
+async def ticketpanel(interaction: discord.Interaction):
+    if not isinstance(interaction.channel, discord.TextChannel):
+        await interaction.response.send_message("هذا الأمر يعمل داخل الرومات الكتابية فقط.", ephemeral=True)
+        return
+
+    await interaction.response.send_message("تم إرسال لوحة التذاكر.", ephemeral=True)
+
+    if PANEL_BANNER_PATH and os.path.exists(PANEL_BANNER_PATH):
+        file = discord.File(PANEL_BANNER_PATH, filename="banner.png")
+        embed = build_panel_embed(banner_url="attachment://banner.png")
+        await interaction.channel.send(embed=embed, file=file, view=TicketPanelView())
+    else:
+        embed = build_panel_embed(banner_url=PANEL_BANNER_URL)
+        await interaction.channel.send(embed=embed, view=TicketPanelView())
+
+# ==================== تشغيل البوت ====================
+if __name__ == "__main__":
+    keep_alive()
+    token = os.environ.get("DISCORD_TOKEN")
+    if not token:
+        print("ERROR: DISCORD_TOKEN environment variable not found!")
+    else:
+        bot.run(token)
