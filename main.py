@@ -30,6 +30,71 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 TICKET_CATEGORY_NAME = "Tickets"
 STAFF_ROLE_ID = None  # اختياري: حط ID رتبة الإدارة هنا كرقم، أو اتركه None
 
+# إعدادات شكل اللوحة
+BRAND_NAME = "DXN | Store"
+PANEL_BANNER_PATH = ""
+PANEL_BANNER_URL = "https://cdn.discordapp.com/attachments/1526247467367137393/1585705336906584064/C66E725D-11F3-450A-9A5A-E1DB0DE0E131.jpg?ex=6b2ea2ad&is=6b2d512d&hm=7208886f96d688fc388e69661fb8000c3530219eb2c28097173b0074addab36c&"
+AUTHOR_ICON_URL = None
+
+TICKET_TYPES = {
+    "inquiry": {
+        "label": "استفسار",
+        "emoji": "📩",
+        "style": discord.ButtonStyle.primary,
+        "custom_id": "dxn_ticket_inquiry",
+        "prefix": "inquiry",
+        "title": "تذكرة استفسار",
+        "desc": "للاستفسارات وطلب المساعدة.",
+    },
+    "buy": {
+        "label": "شراء",
+        "emoji": "🛒",
+        "style": discord.ButtonStyle.success,
+        "custom_id": "dxn_ticket_buy",
+        "prefix": "buy",
+        "title": "تذكرة شراء",
+        "desc": "لطلبات الشراء والاستفسارات المتعلقة بها.",
+    },
+    "suggest": {
+        "label": "اقتراح",
+        "emoji": "💡",
+        "style": discord.ButtonStyle.secondary,
+        "custom_id": "dxn_ticket_suggest",
+        "prefix": "suggest",
+        "title": "تذكرة اقتراح",
+        "desc": "لتقديم الاقتراحات والأفكار.",
+    },
+    "nitro": {
+        "label": "فعالية النيترو",
+        "emoji": "💎",
+        "style": discord.ButtonStyle.danger,
+        "custom_id": "dxn_ticket_nitro",
+        "prefix": "nitro",
+        "title": "تذكرة فعالية النيترو",
+        "desc": "للاستفسارات والمشاركة المتعلقة بفعالية النيترو.",
+    },
+}
+
+def build_panel_embed(banner_url: str | None = None) -> discord.Embed:
+    description = (
+        f"**نظام التذاكر | {BRAND_NAME}**\n"
+        "مرحباً بك 👋\n"
+        "اختر القسم المناسب لفتح تكت الدعم، وسيقوم الفريق المختص بمساعدتك في أقرب وقت.\n\n"
+        "📩 **تكت استفسار** — للاستفسارات وطلب المساعدة.\n"
+        "🛒 **تكت شراء** — لطلبات الشراء والاستفسارات المتعلقة بها.\n"
+        "💡 **تكت اقتراح** — لتقديم الاقتراحات والأفكار.\n"
+        "💎 **فعالية النيترو** — للاستفسارات والمشاركة المتعلقة بفعالية النيترو."
+    )
+    embed = discord.Embed(description=description, color=0x111214)
+    if AUTHOR_ICON_URL:
+        embed.set_author(name=BRAND_NAME, icon_url=AUTHOR_ICON_URL)
+    else:
+        embed.set_author(name=BRAND_NAME)
+    if banner_url:
+        embed.set_image(url=banner_url)
+    embed.set_footer(text=f"بوابة الدعم • {BRAND_NAME}")
+    return embed
+
 # ==================== نظام التذاكر (Persistent Views) ====================
 class CloseTicketView(discord.ui.View):
     def __init__(self):
@@ -45,46 +110,88 @@ class CloseTicketView(discord.ui.View):
         await interaction.response.send_message("جاري إغلاق التذكرة...", ephemeral=True)
         await channel.delete(reason=f"Closed by {interaction.user}")
 
+async def create_ticket_channel(interaction: discord.Interaction, ticket_key: str):
+    guild = interaction.guild
+    if guild is None or not isinstance(interaction.user, discord.Member):
+        return
+
+    cfg = TICKET_TYPES[ticket_key]
+    clean_user = "".join(ch for ch in interaction.user.name.lower() if ch.isalnum() or ch in "-_") or str(interaction.user.id)
+    channel_name = f"ticket-{cfg['prefix']}-{clean_user}"[:95]
+
+    existing = discord.utils.get(guild.text_channels, name=channel_name)
+    if existing:
+        await interaction.response.send_message(f"لديك تذكرة مفتوحة بالفعل في هذا القسم: {existing.mention}", ephemeral=True)
+        return
+
+    category = discord.utils.get(guild.categories, name=TICKET_CATEGORY_NAME)
+    if category is None:
+        category = await guild.create_category(TICKET_CATEGORY_NAME)
+
+    overwrites = {
+        guild.default_role: discord.PermissionOverwrite(view_channel=False),
+        interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
+        guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True, read_message_history=True),
+    }
+
+    if STAFF_ROLE_ID:
+        staff_role = guild.get_role(STAFF_ROLE_ID)
+        if staff_role:
+            overwrites[staff_role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+
+    channel = await guild.create_text_channel(name=channel_name, category=category, overwrites=overwrites)
+
+    embed = discord.Embed(
+        title=f"{cfg['emoji']} {cfg['title']}",
+        description=f"مرحباً {interaction.user.mention}\n{cfg['desc']}\nاكتب تفاصيلك هنا وسيقوم فريق الإدارة بالرد عليك.",
+        color=discord.Color.blurple(),
+    )
+    mention_text = interaction.user.mention
+    if STAFF_ROLE_ID:
+        mention_text = f"{mention_text} <@&{STAFF_ROLE_ID}>"
+
+    await channel.send(content=mention_text, embed=embed, view=CloseTicketView())
+    await interaction.response.send_message(f"تم فتح تذكرتك: {channel.mention}", ephemeral=True)
+
 class TicketPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="فتح تذكرة", style=discord.ButtonStyle.primary, custom_id="dxn_open_ticket_btn")
-    async def open_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        guild = interaction.guild
-        if guild is None or not isinstance(interaction.user, discord.Member):
-            return
+    @discord.ui.button(
+        label="استفسار",
+        emoji="📩",
+        style=discord.ButtonStyle.primary,
+        custom_id="dxn_ticket_inquiry",
+    )
+    async def inquiry_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "inquiry")
 
-        safe_name = f"ticket-{interaction.user.name.lower()}".replace(" ", "-")[:90]
-        existing = discord.utils.get(guild.text_channels, name=safe_name)
-        if existing:
-            await interaction.response.send_message(f"لديك تذكرة مفتوحة بالفعل: {existing.mention}", ephemeral=True)
-            return
+    @discord.ui.button(
+        label="شراء",
+        emoji="🛒",
+        style=discord.ButtonStyle.success,
+        custom_id="dxn_ticket_buy",
+    )
+    async def buy_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "buy")
 
-        category = discord.utils.get(guild.categories, name=TICKET_CATEGORY_NAME)
-        if category is None:
-            category = await guild.create_category(TICKET_CATEGORY_NAME)
+    @discord.ui.button(
+        label="اقتراح",
+        emoji="💡",
+        style=discord.ButtonStyle.secondary,
+        custom_id="dxn_ticket_suggest",
+    )
+    async def suggest_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "suggest")
 
-        overwrites = {
-            guild.default_role: discord.PermissionOverwrite(view_channel=False),
-            interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
-            guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True, read_message_history=True),
-        }
-
-        if STAFF_ROLE_ID:
-            staff_role = guild.get_role(STAFF_ROLE_ID)
-            if staff_role:
-                overwrites[staff_role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
-
-        channel = await guild.create_text_channel(name=safe_name, category=category, overwrites=overwrites)
-
-        embed = discord.Embed(
-            title="تذكرة دعم جديدة",
-            description=f"مرحباً {interaction.user.mention}، اكتب مشكلتك هنا وسيقوم فريق الإدارة بالرد عليك.",
-            color=discord.Color.blurple()
-        )
-        await channel.send(content=interaction.user.mention, embed=embed, view=CloseTicketView())
-        await interaction.response.send_message(f"تم فتح تذكرتك: {channel.mention}", ephemeral=True)
+    @discord.ui.button(
+        label="فعالية النيترو",
+        emoji="💎",
+        style=discord.ButtonStyle.danger,
+        custom_id="dxn_ticket_nitro",
+    )
+    async def nitro_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "nitro")
 
 # ==================== الأحداث والمزامنة ====================
 @bot.event
@@ -119,48 +226,4 @@ async def deleteroles(interaction: discord.Interaction):
         for role in interaction.guild.roles:
             if role != interaction.guild.default_role and role < interaction.guild.me.top_role:
                 await role.delete()
-    except Exception as e:
-        print(f"Error deleting roles: {e}")
-
-# ==================== أمر الصوت ====================
-@bot.tree.command(name="join", description="يجعل البوت ينضم إلى الروم الصوتي الخاص بك")
-async def join(interaction: discord.Interaction):
-    if not isinstance(interaction.user, discord.Member) or not interaction.user.voice or not interaction.user.voice.channel:
-        await interaction.response.send_message("يجب أن تكون متصلاً بروم صوتي أولاً لكي أتمكن من الدخول!", ephemeral=True)
-        return
-
-    await interaction.response.defer(ephemeral=True)
-    channel = interaction.user.voice.channel
-    try:
-        if interaction.guild and interaction.guild.voice_client is not None:
-            await interaction.guild.voice_client.move_to(channel)
-        else:
-            await channel.connect()
-        await interaction.followup.send(f"تم الانضمام بنجاح إلى الروم: **{channel.name}** ✅", ephemeral=True)
-    except Exception as e:
-        await interaction.followup.send(f"حدث خطأ أثناء محاولة الاتصال بالروم: {e}", ephemeral=True)
-
-# ==================== أمر لوحة التذاكر ====================
-@bot.tree.command(name="ticketpanel", description="إرسال لوحة فتح التذاكر في الروم الحالي")
-@app_commands.checks.has_permissions(administrator=True)
-async def ticketpanel(interaction: discord.Interaction):
-    if not isinstance(interaction.channel, discord.TextChannel):
-        await interaction.response.send_message("هذا الأمر يعمل داخل الرومات الكتابية فقط.", ephemeral=True)
-        return
-
-    embed = discord.Embed(
-        title="نظام التذاكر",
-        description="اضغط على الزر بالأسفل لفتح تذكرة خاصة مع الإدارة.",
-        color=discord.Color.green()
-    )
-    await interaction.response.send_message("تم إرسال لوحة التذاكر.", ephemeral=True)
-    await interaction.channel.send(embed=embed, view=TicketPanelView())
-
-# ==================== تشغيل البوت ====================
-if __name__ == "__main__":
-    keep_alive()
-    token = os.environ.get("DISCORD_TOKEN")
-    if not token:
-        print("ERROR: DISCORD_TOKEN environment variable not found!")
-    else:
-        bot.run(token)
+    except
